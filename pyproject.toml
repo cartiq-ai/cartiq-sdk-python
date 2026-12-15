@@ -49,7 +49,7 @@ path = "src/cartiq/_version.py"
 packages = ["src/cartiq"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/cartiq", "spec", "scripts", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
+include = ["src/cartiq", "spec", "scripts", "tests", "examples", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.ruff]
 line-length = 100
