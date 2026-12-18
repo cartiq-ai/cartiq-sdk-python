@@ -171,6 +171,20 @@ def test_close_only_closes_an_owned_client() -> None:
     assert owned._client.is_closed
 
 
+def test_passed_http_client_handles_requests_and_retries_without_closing() -> None:
+    rec = Recorder(
+        httpx.Response(503, json={"error": {"code": "unavailable", "message": "busy"}}),
+        reply({"hard_facets": ["color"]}),
+    )
+    shared = httpx.Client(transport=httpx.MockTransport(rec))
+    with CartIQ(api_key="test-key", base_url=BASE, max_retries=1, http_client=shared) as client:
+        data = client.describe()
+    assert data["hard_facets"] == ["color"]
+    assert len(rec.requests) == 2
+    assert not shared.is_closed
+    shared.close()
+
+
 def test_async_client_has_the_same_surface() -> None:
     rec = Recorder(reply({"ok": True}))
 

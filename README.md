@@ -88,6 +88,33 @@ us = sg.market("us")
 us.product("sku-123")  # GET /markets/us/v1/product?sku_id=sku-123
 ```
 
+### Corporate networks
+
+`CartIQ` and `AsyncCartIQ` use `httpx` under the hood, which honours `HTTPS_PROXY`, `NO_PROXY`,
+and `SSL_CERT_FILE` automatically. For explicit proxy, custom CA, OS trust store, or mTLS client
+certificate configuration, pass a caller-owned `httpx.Client` or `httpx.AsyncClient`:
+
+```python
+import ssl
+import httpx
+from cartiq import CartIQ
+
+ctx = ssl.create_default_context(cafile="/path/to/corporate-ca.pem")
+ctx.load_cert_chain("/path/to/client.crt", "/path/to/client.key")  # mTLS, optional
+# Or use the OS certificate store via the `truststore` package:
+# import truststore
+# ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+with httpx.Client(proxy="http://proxy.corp.local:8080", verify=ctx) as http:
+    cartiq = CartIQ(http_client=http)
+    print(cartiq.describe()["hard_facets"])
+```
+
+A caller-owned `http_client` is **not** closed by `CartIQ.close()` / `AsyncCartIQ.close()` (or
+exiting `with CartIQ(http_client=http):`); close it yourself or manage it in its own `with` /
+`async with` block. See [`examples/corporate_network.py`](examples/corporate_network.py) for both
+sync and async examples.
+
 ## Tools
 
 Required parameters are positional; optional ones are keyword-only.
