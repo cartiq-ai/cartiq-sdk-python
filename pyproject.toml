@@ -35,7 +35,13 @@ Source = "https://github.com/cartiq-ai/cartiq-sdk-python"
 Issues = "https://github.com/cartiq-ai/cartiq-sdk-python/issues"
 
 [dependency-groups]
+otel = [
+  "opentelemetry-api>=1.25",
+  "opentelemetry-sdk>=1.25",
+  "opentelemetry-instrumentation-httpx>=0.46b0",
+]
 dev = [
+  { include-group = "otel" },
   "mypy>=1.13",
   "pytest>=8",
   "ruff>=0.8",
