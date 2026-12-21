@@ -29,6 +29,9 @@ classifiers = [
   "Typing :: Typed",
 ]
 
+[project.optional-dependencies]
+adk = ["google-adk>=2.17,<3; python_version >= '3.11'"]
+
 [project.urls]
 Homepage = "https://www.cartiq.net"
 Source = "https://github.com/cartiq-ai/cartiq-sdk-python"

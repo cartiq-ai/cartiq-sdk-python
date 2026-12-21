@@ -1,11 +1,12 @@
 """Generate the typed parts of the `cartiq` package from spec/openapi.json.
 
-Writes three modules, which are committed:
+Writes four modules, which are committed:
 
-- src/cartiq/types.py        TypedDicts and Literal aliases for every response schema
-- src/cartiq/_error_codes.py the closed error-code set with each code's status and retry hint
-- src/cartiq/_tools.py       one method per `/markets/{jurisdiction}/v1/<tool>` route,
-                             for both the sync and the async client
+- src/cartiq/types.py                TypedDicts and Literal aliases for every response schema
+- src/cartiq/_error_codes.py         the closed error-code set with each code's status and retry hint
+- src/cartiq/_tools.py               one method per `/markets/{jurisdiction}/v1/<tool>` route,
+                                     for both the sync and the async client
+- src/cartiq/integrations/_schemas.py reusable tool and parameter schemas for agent integrations
 
 Run with `uv run python scripts/generate.py` (it formats its output with ruff when available).
 """
@@ -336,19 +337,51 @@ def price_text(price: Any) -> str:
     return f"Price: {price['units']} x {price['dimension']}."
 
 
-def gen_tools(spec: dict[str, Any]) -> tuple[str, list[str]]:
-    tools: list[tuple[str, dict[str, Any]]] = [
+def _extract_tools(spec: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    return [
         (path[len(TOOL_PREFIX) :], item["get"])
         for path, item in spec["paths"].items()
         if path.startswith(TOOL_PREFIX)
     ]
+
+
+def _ordered_query_params(op: dict[str, Any]) -> list[dict[str, Any]]:
+    params = [p for p in op.get("parameters", []) if p["in"] == "query"]
+    return [p for p in params if p.get("required")] + [p for p in params if not p.get("required")]
+
+
+def _wrapped_str(text: str, indent: str, prefix_len: int = 0, max_chunk: int = 68) -> str:
+    """Format a string literal so generated lines stay within ruff's 100-char limit."""
+    raw = json.dumps(text, ensure_ascii=False)
+    if len(indent) + prefix_len + len(raw) + 1 <= 100:
+        return raw
+    chunks: list[str] = []
+    pos = 0
+    n = len(text)
+    limit = max(24, min(max_chunk, 96 - len(indent) - 6))
+    while pos < n:
+        end = min(pos + limit, n)
+        if end < n:
+            split = text.rfind(" ", pos, end)
+            if split > pos:
+                end = split + 1
+        chunks.append(text[pos:end])
+        pos = end
+    inner = indent + "    "
+    lines = [
+        "(",
+        *(f"{inner}{json.dumps(chunk, ensure_ascii=False)}" for chunk in chunks),
+        f"{indent})",
+    ]
+    return "\n".join(lines)
+
+
+def gen_tools(spec: dict[str, Any]) -> tuple[str, list[str]]:
+    tools = _extract_tools(spec)
     sync_methods: list[str] = []
     async_methods: list[str] = []
     for tool, op in tools:
-        params = [p for p in op.get("parameters", []) if p["in"] == "query"]
-        ordered = [p for p in params if p.get("required")] + [
-            p for p in params if not p.get("required")
-        ]
+        ordered = _ordered_query_params(op)
         sig: list[str] = ["self"]
         star = False
         for p in ordered:
@@ -431,6 +464,97 @@ def gen_tools(spec: dict[str, Any]) -> tuple[str, list[str]]:
     return src, [t for t, _ in tools]
 
 
+def gen_integration_schemas(spec: dict[str, Any]) -> str:
+    tools = _extract_tools(spec)
+    entries: list[str] = []
+    for tool, op in tools:
+        ordered = _ordered_query_params(op)
+        summary = " ".join(op.get("summary", "").split())
+        description = " ".join((op.get("description") or summary).split())
+        price = price_text(op.get("x-price"))
+
+        param_lines: list[str] = []
+        for p in ordered:
+            s = p["schema"]
+            p_type = s["type"]
+            p_desc = " ".join(p.get("description", "").split())
+            fields = [
+                f"name={json.dumps(p['name'])}",
+                f"type={json.dumps(p_type)}",
+                f"description={_wrapped_str(p_desc, '                    ', len('description='))}",
+                f"required={bool(p.get('required'))!r}",
+            ]
+            if p_type == "array":
+                items = s["items"]
+                fields.append(f"items_type={json.dumps(items['type'])}")
+                if "maxLength" in items:
+                    fields.append(f"item_max_length={items['maxLength']!r}")
+            for spec_key, field_name in (
+                ("default", "default"),
+                ("minimum", "minimum"),
+                ("maximum", "maximum"),
+                ("minItems", "min_items"),
+                ("maxItems", "max_items"),
+                ("maxLength", "max_length"),
+            ):
+                if spec_key in s:
+                    fields.append(f"{field_name}={s[spec_key]!r}")
+            joined = ",\n                ".join(fields)
+            param_lines.append(
+                f"            ParamSchema(\n                {joined},\n            ),"
+            )
+
+        params_block = "(\n" + "\n".join(param_lines) + "\n        )" if param_lines else "()"
+        entries.append(
+            f"        {json.dumps(tool)}: ToolSchema(\n"
+            f"            name={json.dumps(tool)},\n"
+            f"            summary={_wrapped_str(summary, '            ', len('summary='))},\n"
+            f"            description={_wrapped_str(description, '            ', len('description='))},\n"
+            f"            price={json.dumps(price)},\n"
+            f"            params={params_block},\n"
+            f"        ),"
+        )
+
+    lines = [
+        HEADER.rstrip("\n"),
+        '"""Tool and parameter schemas generated from ``spec/openapi.json`` for integrations.',
+        "",
+        "Committed alongside the client so installed wheels have zero runtime dependency on",
+        "``spec/openapi.json``. Shared across agent framework integrations (ADK, LangChain, etc.).",
+        '"""',
+        "",
+        "from __future__ import annotations",
+        "",
+        "from collections.abc import Iterable, Mapping",
+        "from types import MappingProxyType",
+        "from typing import Final",
+        "",
+        "from ._schema_types import ParamSchema, ToolSchema",
+        "",
+        "TOOL_SCHEMAS: Final[Mapping[str, ToolSchema]] = MappingProxyType(",
+        "    {",
+        *entries,
+        "    }",
+        ")",
+        "",
+        "",
+        "def select_tools(only: Iterable[str] | None = None) -> tuple[ToolSchema, ...]:",
+        '    """Return schemas for all tools or a validated subset preserving caller order."""',
+        "    if only is None:",
+        "        return tuple(TOOL_SCHEMAS.values())",
+        "    if isinstance(only, (str, bytes)):",
+        '        raise TypeError("only must be an iterable of tool names, not a string")',
+        "    names = list(dict.fromkeys(only))",
+        "    unknown = [name for name in names if name not in TOOL_SCHEMAS]",
+        "    if unknown:",
+        '        valid = ", ".join(TOOL_SCHEMAS)',
+        '        bad = ", ".join(repr(name) for name in unknown)',
+        '        raise ValueError(f"unknown CartIQ tool(s): {bad}; valid tools: {valid}")',
+        "    return tuple(TOOL_SCHEMAS[name] for name in names)",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
     types_src, _ = gen_types(spec)
@@ -439,8 +563,10 @@ def main() -> int:
         PKG / "types.py": types_src,
         PKG / "_error_codes.py": gen_error_codes(spec),
         PKG / "_tools.py": tools_src,
+        PKG / "integrations" / "_schemas.py": gen_integration_schemas(spec),
     }
     for path, text in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     ruff = shutil.which("ruff")
     if ruff:

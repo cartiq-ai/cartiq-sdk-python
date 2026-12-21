@@ -78,3 +78,72 @@ def test_every_response_schema_has_a_type() -> None:
             continue
         ref = item["get"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
         assert hasattr(cartiq.types, ref.rsplit("/", 1)[-1])
+
+
+def test_integration_schemas_match_spec() -> None:
+    from cartiq.integrations._schemas import TOOL_SCHEMAS, select_tools
+
+    assert tuple(TOOL_SCHEMAS) == TOOLS
+    assert set(TOOL_SCHEMAS) == set(SPEC_TOOLS)
+    for tool_name, spec_params in SPEC_TOOLS.items():
+        schema = TOOL_SCHEMAS[tool_name]
+        assert schema.name == tool_name
+        assert schema.description
+        assert schema.price
+        expected_order = [p["name"] for p in spec_params if p.get("required")] + [
+            p["name"] for p in spec_params if not p.get("required")
+        ]
+        assert [p.name for p in schema.params] == expected_order
+        by_name = {p["name"]: p for p in spec_params}
+        for param in schema.params:
+            raw = by_name[param.name]
+            assert param.type == raw["schema"]["type"]
+            assert param.required is bool(raw.get("required"))
+            assert param.description
+            if param.type == "array":
+                assert param.items_type == raw["schema"]["items"]["type"]
+            else:
+                assert param.items_type is None
+        json_schema = schema.input_json_schema()
+        assert json_schema["type"] == "object"
+        assert set(json_schema["properties"]) == {p["name"] for p in spec_params}
+        required_names = [p["name"] for p in spec_params if p.get("required")]
+        assert json_schema.get("required", []) == required_names
+
+    subset = select_tools(["product", "search", "product"])
+    assert [s.name for s in subset] == ["product", "search"]
+    assert select_tools([]) == ()
+    with pytest.raises(ValueError, match="no_such_tool"):
+        select_tools(["no_such_tool"])
+    with pytest.raises(TypeError, match="not a string"):
+        select_tools("search")
+
+
+def test_core_imports_do_not_require_google_adk() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "import importlib.abc, sys\n"
+        "class _BlockADK(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        "        if fullname == 'google.adk' or fullname.startswith('google.adk.'):\n"
+        "            raise ModuleNotFoundError(f'blocked {fullname}', name=fullname)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, _BlockADK())\n"
+        "import cartiq\n"
+        "import cartiq.integrations\n"
+        "from cartiq.integrations._schemas import TOOL_SCHEMAS\n"
+        "assert not any(m == 'google.adk' or m.startswith('google.adk.') for m in sys.modules)\n"
+        "assert len(TOOL_SCHEMAS) == len(cartiq.TOOLS)\n"
+        "try:\n"
+        "    import cartiq.integrations.adk\n"
+        "except ImportError as exc:\n"
+        "    assert 'cartiq[adk]' in str(exc), str(exc)\n"
+        "else:\n"
+        "    raise AssertionError('expected ImportError when google.adk is missing')\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script], check=False, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout

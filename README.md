@@ -238,11 +238,95 @@ See [`examples/otel.py`](examples/otel.py) for a self-contained console-exporter
 CARTIQ_API_KEY=... uv run --group otel python examples/otel.py
 ```
 
+## Google ADK
+
+The optional `adk` extra requires Python 3.11+. The core SDK also supports Python 3.10.
+
+```sh
+pip install 'cartiq[adk]'
+# or
+uv add 'cartiq[adk]'
+```
+
+`cartiq_adk_tools()` returns one `google.adk.tools.FunctionTool` per CartIQ tool (prefixed
+`cartiq_`, e.g. `cartiq_search`, `cartiq_describe`, `cartiq_compare`) with typed keyword parameters
+and docstrings generated from `spec/openapi.json`. `CartIQError` refusals are returned as
+`{"error": {"code": ..., "message": ...}}` so the model can recover cleanly.
+
+```python
+from google.adk.agents import LlmAgent
+
+from cartiq.integrations.adk import cartiq_adk_tools
+
+agent = LlmAgent(
+    name="cartiq_shopper",
+    model="gemini-2.5-flash",
+    instruction="Use CartIQ tools to ground product search and comparisons.",
+    tools=cartiq_adk_tools(),
+)
+```
+
+Pass `only=["describe", "search", "product", "offers"]` to expose a subset, or pass a shared
+`client=AsyncCartIQ(...)` if you want connection pooling across calls (close the supplied client yourself).
+When `client` is omitted, each call opens and closes an `AsyncCartIQ` client using
+`CARTIQ_API_KEY` and `CARTIQ_MARKET`. See
+[`examples/adk_agent.py`](examples/adk_agent.py).
+
+### Using CartIQ over MCP in ADK
+
+ADK's `McpToolset` can also connect directly to CartIQ's MCP server.
+Install the `mcp` extra to use either transport below.
+
+```sh
+pip install 'google-adk[mcp]>=2.17,<3'
+```
+
+Use Streamable HTTP to connect to the hosted endpoint.
+
+```python
+import os
+
+from google.adk.agents import LlmAgent
+from google.adk.tools.mcp_tool import McpToolset, StreamableHTTPConnectionParams
+
+market = os.environ.get("CARTIQ_MARKET", "sg")
+cartiq_mcp = McpToolset(
+    connection_params=StreamableHTTPConnectionParams(
+        url=f"https://serve.cartiq.net/markets/{market}/mcp",
+        headers={"Authorization": f"Bearer {os.environ['CARTIQ_API_KEY']}"},
+    )
+)
+
+agent = LlmAgent(
+    name="cartiq_shopper",
+    model="gemini-2.5-flash",
+    tools=[cartiq_mcp],
+)
+```
+
+To use the local `cartiq-mcp` stdio server, build the toolset as follows.
+
+```python
+import os
+
+from google.adk.tools.mcp_tool import McpToolset, StdioConnectionParams
+from mcp import StdioServerParameters
+
+cartiq_mcp = McpToolset(
+    connection_params=StdioConnectionParams(
+        server_params=StdioServerParameters(
+            command="cartiq-mcp",
+            env={"CARTIQ_API_KEY": os.environ["CARTIQ_API_KEY"]},
+        )
+    )
+)
+```
+
 ## Development
 
 ```sh
 uv sync                              # creates .venv
-uv run python scripts/generate.py    # regenerate types.py, _tools.py, _error_codes.py
+uv run python scripts/generate.py    # regenerate types.py, _tools.py, _error_codes.py, integrations/_schemas.py
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy
