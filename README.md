@@ -1,5 +1,8 @@
 # cartiq
 
+[![CI](https://github.com/cartiq-ai/cartiq-sdk-python/actions/workflows/ci.yml/badge.svg)](https://github.com/cartiq-ai/cartiq-sdk-python/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/cartiq-ai/cartiq-sdk-python)](LICENSE)
+
 Python client for the [CartIQ](https://www.cartiq.net) market API: grounded product search,
 barcode lookup, offers, price history and market intelligence over resolved commerce catalogs.
 
@@ -337,6 +340,12 @@ uv build
 `spec/openapi.json` is a vendored copy of the API contract. To update it, replace the file and
 run the generator; the test suite fails if a tool path in the spec has no client method, and CI
 fails if the generated modules are stale.
+
+## Releasing
+
+1. Turn the `## Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) into a new `## [X.Y.Z] - YYYY-MM-DD` section (the brackets matter: the release workflow looks for `## [X.Y.Z]`), and bump `__version__` in `src/cartiq/_version.py`.
+2. Tag the release commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+3. The `Release` workflow builds and tests, creates the GitHub Release with that changelog section as its notes, then publishes to PyPI (once `PYPI_PUBLISH` is set). If the section is missing, the release job fails and nothing is published.
 
 ## License
 
