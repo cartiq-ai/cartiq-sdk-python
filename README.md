@@ -241,6 +241,39 @@ See [`examples/otel.py`](examples/otel.py) for a self-contained console-exporter
 CARTIQ_API_KEY=... uv run --group otel python examples/otel.py
 ```
 
+## LangChain
+
+The optional `langchain` extra works on Python 3.10+ and depends only on `langchain-core`.
+
+```sh
+pip install 'cartiq[langchain]'
+# or
+uv add 'cartiq[langchain]'
+```
+
+`cartiq_langchain_tools()` returns one `langchain_core.tools.StructuredTool` per CartIQ tool
+(prefixed `cartiq_`, e.g. `cartiq_search`, `cartiq_describe`, `cartiq_compare`) with typed input
+schemas, constraints, and descriptions generated from `spec/openapi.json`. `CartIQError` refusals
+are returned as `{"error": {"code": ..., "message": ...}}` so the model can recover cleanly.
+
+```python
+from langchain_openai import ChatOpenAI  # install your preferred LangChain chat model provider
+
+from cartiq.integrations.langchain import cartiq_langchain_tools
+
+tools = cartiq_langchain_tools()
+model = ChatOpenAI(model="gpt-4o-mini").bind_tools(tools)
+```
+
+Pass `only=["describe", "search", "product", "offers"]` to expose a subset. When `client` and
+`async_client` are omitted, each `invoke()` / `ainvoke()` opens and closes a short-lived `CartIQ`
+or `AsyncCartIQ` client using `CARTIQ_API_KEY` and `CARTIQ_MARKET`. Pass `client=CartIQ(...)`
+and/or `async_client=AsyncCartIQ(...)` to share connection pools across calls (caller retains
+ownership and closes supplied clients). When only a sync `client` is supplied, `ainvoke()` uses
+LangChain's default thread-pool fallback against that client. When only an `AsyncCartIQ` client is
+supplied (via `async_client=` or `client=`), sync `invoke()` raises `NotImplementedError`.
+See [`examples/langchain_agent.py`](examples/langchain_agent.py).
+
 ## Google ADK
 
 The optional `adk` extra requires Python 3.11+. The core SDK also supports Python 3.10.

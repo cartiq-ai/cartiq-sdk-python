@@ -147,3 +147,35 @@ def test_core_imports_do_not_require_google_adk() -> None:
         [sys.executable, "-c", script], check=False, capture_output=True, text=True
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_core_imports_do_not_require_langchain() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "import importlib.abc, sys\n"
+        "class _BlockLangChain(importlib.abc.MetaPathFinder):\n"
+        "    def find_spec(self, fullname, path=None, target=None):\n"
+        "        if fullname == 'langchain_core' or fullname.startswith('langchain_core.'):\n"
+        "            raise ModuleNotFoundError(f'blocked {fullname}', name=fullname)\n"
+        "        return None\n"
+        "sys.meta_path.insert(0, _BlockLangChain())\n"
+        "import cartiq\n"
+        "import cartiq.integrations\n"
+        "from cartiq.integrations._schemas import TOOL_SCHEMAS\n"
+        "assert not any(\n"
+        "    m == 'langchain_core' or m.startswith('langchain_core.') for m in sys.modules\n"
+        ")\n"
+        "assert len(TOOL_SCHEMAS) == len(cartiq.TOOLS)\n"
+        "try:\n"
+        "    import cartiq.integrations.langchain\n"
+        "except ImportError as exc:\n"
+        "    assert 'cartiq[langchain]' in str(exc), str(exc)\n"
+        "else:\n"
+        "    raise AssertionError('expected ImportError when langchain_core is missing')\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script], check=False, capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout
