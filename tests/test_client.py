@@ -109,6 +109,59 @@ def test_defaults() -> None:
     c.close()
 
 
+def test_repr_shows_settings_and_redacts_api_key() -> None:
+    c = CartIQ("sk-secret-123", market="us")
+    try:
+        text = repr(c)
+    finally:
+        c.close()
+    assert "market='us'" in text
+    assert "base_url='https://serve.cartiq.net'" in text
+    assert "timeout=30.0" in text
+    assert "max_retries=2" in text
+    assert "api_key=set" in text
+    assert "sk-secret" not in text
+
+
+def test_repr_without_api_key() -> None:
+    c = CartIQ(base_url="https://api.example.com")
+    try:
+        assert "api_key=unset" in repr(c)
+    finally:
+        c.close()
+
+
+def test_repr_omits_userinfo_query_and_fragment_from_base_url() -> None:
+    c = CartIQ(
+        base_url="https://user:pass@api.example.com/v1?token=secret#frag",
+    )
+    try:
+        text = repr(c)
+    finally:
+        c.close()
+    assert "base_url='https://api.example.com/v1'" in text
+    assert "user" not in text
+    assert "pass" not in text
+    assert "token" not in text
+    assert "secret" not in text
+    assert "frag" not in text
+
+
+def test_async_repr_uses_class_name_and_redacts_api_key() -> None:
+    async def run() -> None:
+        c = AsyncCartIQ("sk-secret-123", market="sg")
+        try:
+            text = repr(c)
+        finally:
+            await c.aclose()
+        assert text.startswith("AsyncCartIQ(")
+        assert "market='sg'" in text
+        assert "api_key=set" in text
+        assert "sk-secret" not in text
+
+    asyncio.run(run())
+
+
 def test_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CARTIQ_API_KEY", "env-key")
     monkeypatch.setenv("CARTIQ_MARKET", "jp")

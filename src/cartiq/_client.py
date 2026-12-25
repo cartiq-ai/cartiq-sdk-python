@@ -12,7 +12,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from types import EllipsisType, TracebackType
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
 
@@ -141,6 +141,12 @@ def encode_params(params: Mapping[str, QueryValue | None] | None) -> list[tuple[
     return out
 
 
+def _display_url(url: str) -> str:
+    parts = urlsplit(url)
+    netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
 class _Base:
     _config: _Config
 
@@ -153,6 +159,14 @@ class _Base:
     def base_url(self) -> str:
         """The API origin this client calls."""
         return self._config.base_url
+
+    def __repr__(self) -> str:
+        c = self._config
+        return (
+            f"{type(self).__name__}(market={c.market!r}, base_url={_display_url(c.base_url)!r}, "
+            f"timeout={c.timeout!r}, max_retries={c.max_retries!r}, "
+            f"api_key={'set' if c.api_key else 'unset'})"
+        )
 
     def _url(self, tool: str) -> str:
         market = quote(self._config.market, safe="")
