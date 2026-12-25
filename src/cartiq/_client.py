@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 import random
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from types import EllipsisType, TracebackType
@@ -71,7 +72,7 @@ class _Config:
     max_retries: int
     max_retry_delay: float
     headers: Mapping[str, str]
-    on_response: Callable[[ResponseInfo], None] | None
+    on_response: Callable[[ResponseInfo], Awaitable[None] | None] | None
 
 
 def _env(name: str) -> str | None:
@@ -84,6 +85,11 @@ def _check_max_retry_delay(value: float) -> None:
         raise ValueError("max_retry_delay must be >= 0")
 
 
+def _reject_async_on_response(on_response: object) -> None:
+    if inspect.iscoroutinefunction(on_response):
+        raise TypeError("CartIQ on_response must be synchronous; use AsyncCartIQ for async hooks")
+
+
 def _config(
     *,
     api_key: str | None,
@@ -93,7 +99,7 @@ def _config(
     max_retries: int,
     max_retry_delay: float,
     headers: Mapping[str, str] | None,
-    on_response: Callable[[ResponseInfo], None] | None,
+    on_response: Callable[[ResponseInfo], Awaitable[None] | None] | None,
 ) -> _Config:
     _check_max_retry_delay(max_retry_delay)
     return _Config(
@@ -178,16 +184,16 @@ class _Base:
 
     def _report(
         self, tool: str, response: httpx.Response, attempt: int, elapsed: float = 0.0
-    ) -> None:
+    ) -> Awaitable[None] | None:
         hook = self._config.on_response
         if hook is None:
-            return
+            return None
         # Already-buffered responses from custom transports may have no HTTPX timing.
         with suppress(RuntimeError):
             elapsed = response.elapsed.total_seconds()
         limit = _int_header(response.headers, "x-ratelimit-limit")
         remaining = _int_header(response.headers, "x-ratelimit-remaining")
-        hook(
+        return hook(
             ResponseInfo(
                 tool=tool,
                 market=self._config.market,
@@ -293,6 +299,7 @@ class CartIQ(_Base, SyncTools):
         http_client: httpx.Client | None = None,
         on_response: Callable[[ResponseInfo], None] | None = None,
     ) -> None:
+        _reject_async_on_response(on_response)
         self._config = _config(
             api_key=api_key,
             market=market,
@@ -336,6 +343,8 @@ class CartIQ(_Base, SyncTools):
         c = self._config
         if max_retry_delay is not None:
             _check_max_retry_delay(max_retry_delay)
+        if not isinstance(on_response, EllipsisType):
+            _reject_async_on_response(on_response)
         return self._from(
             replace(
                 c,
@@ -430,7 +439,7 @@ class AsyncCartIQ(_Base, AsyncTools):
         max_retry_delay: float = DEFAULT_MAX_RETRY_DELAY,
         headers: Mapping[str, str] | None = None,
         http_client: httpx.AsyncClient | None = None,
-        on_response: Callable[[ResponseInfo], None] | None = None,
+        on_response: Callable[[ResponseInfo], Awaitable[None] | None] | None = None,
     ) -> None:
         self._config = _config(
             api_key=api_key,
@@ -464,7 +473,7 @@ class AsyncCartIQ(_Base, AsyncTools):
         max_retries: int | None = None,
         max_retry_delay: float | None = None,
         headers: Mapping[str, str | None] | EllipsisType = ...,
-        on_response: Callable[[ResponseInfo], None] | EllipsisType | None = ...,
+        on_response: Callable[[ResponseInfo], Awaitable[None] | None] | EllipsisType | None = ...,
     ) -> AsyncCartIQ:
         """A client sharing this one's connection pool with some settings changed.
 
@@ -518,7 +527,9 @@ class AsyncCartIQ(_Base, AsyncTools):
                     )
                 except httpx.TransportError as exc:
                     raise _transport_error(exc, timeout) from exc
-                self._report(tool, response, attempt, _clock() - started)
+                reported = self._report(tool, response, attempt, _clock() - started)
+                if inspect.isawaitable(reported):
+                    await reported
                 return self._parse(response)
             except CartIQError as error:
                 if attempt >= max_retries or not error.retryable:

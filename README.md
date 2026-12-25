@@ -231,6 +231,8 @@ def watch(info: ResponseInfo) -> None:
 cartiq = CartIQ(on_response=watch)
 ```
 
+`AsyncCartIQ` accepts both plain and `async def` hooks, awaiting the hook's result.
+
 ## Observability
 
 Because `CartIQ` and `AsyncCartIQ` accept a caller-owned `httpx.Client` / `httpx.AsyncClient`, you

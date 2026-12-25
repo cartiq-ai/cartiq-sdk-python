@@ -170,6 +170,69 @@ def test_on_response_reports_metadata() -> None:
     assert isinstance(info.elapsed, float) and info.elapsed >= 0
 
 
+def test_async_on_response_hook_is_awaited_on_each_attempt(
+    sleeps: list[float],
+) -> None:
+    rec = Recorder(
+        httpx.Response(503, json={"code": "draining", "error": "refused: draining"}),
+        reply({"ok": True}),
+    )
+    seen: list[int] = []
+
+    async def hook(info: ResponseInfo) -> None:
+        seen.append(info.attempt)
+
+    async def run() -> None:
+        async with make_async(rec, max_retries=1, on_response=hook) as client:
+            await client.describe()
+
+    asyncio.run(run())
+    assert seen == [0, 1]
+
+
+def test_sync_on_response_hook_still_works_on_async_client() -> None:
+    rec = Recorder(reply({"ok": True}))
+    seen: list[int] = []
+
+    async def run() -> None:
+        async with make_async(rec, on_response=lambda info: seen.append(info.attempt)) as client:
+            await client.describe()
+
+    asyncio.run(run())
+    assert seen == [0]
+
+
+def test_sync_client_rejects_async_on_response_hook() -> None:
+    async def hook(info: ResponseInfo) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="on_response"):
+        CartIQ(on_response=hook)  # type: ignore[arg-type]
+
+
+def test_sync_with_options_rejects_async_on_response_hook() -> None:
+    async def hook(info: ResponseInfo) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="on_response"):
+        make(Recorder()).with_options(on_response=hook)  # type: ignore[arg-type]
+
+
+def test_async_with_options_accepts_async_on_response_hook() -> None:
+    rec = Recorder(reply({"ok": True}))
+    seen: list[int] = []
+
+    async def hook(info: ResponseInfo) -> None:
+        seen.append(info.attempt)
+
+    async def run() -> None:
+        async with make_async(rec) as base:
+            await base.with_options(on_response=hook).describe()
+
+    asyncio.run(run())
+    assert seen == [0]
+
+
 def test_with_options_keeps_unspecified_settings() -> None:
     c = make(Recorder(), timeout=5.0, max_retries=4)
     d = c.with_options(max_retries=0)
