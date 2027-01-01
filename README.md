@@ -398,6 +398,59 @@ cartiq_mcp = McpToolset(
 )
 ```
 
+## Versioning and support
+
+Releases follow [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`).
+
+### Public API
+
+The public API is the names exported from `cartiq` (listed in `cartiq.__all__`), including the
+generated response types exposed through `cartiq.types`. The documented `cartiq.integrations`
+entry points (currently the `langchain` and `adk` extras) follow the same versioning and
+deprecation rules. Names starting with `_` are internal and may change without notice. Error
+messages (`CartIQError.message`) are also not part of the stable contract; branch on
+`CartIQError.code` or `cartiq.ERROR_CODES` instead.
+
+### What can change in a release
+
+- Patch releases contain backward-compatible bug fixes and documentation updates.
+- Minor releases contain backward-compatible additions, including new API tools, new optional
+  parameters with defaults, new response fields, and new error codes. Branch on the codes in
+  `cartiq.ERROR_CODES` rather than hard-coding assumptions about the current set.
+- Removing or renaming public API, removing an API tool or error code, or changing public
+  behavior incompatibly requires a major release.
+
+While the package is at `0.x` (currently `0.1.0`), minor releases may still contain breaking
+changes to the public API if necessary; those changes are called out in
+[CHANGELOG.md](CHANGELOG.md). Patch releases during `0.x` do not intentionally break public API.
+Once `1.0` is released, breaking changes only arrive in major releases.
+
+### Supported Python versions
+
+| Python version | Status |
+|---|---|
+| 3.10 | Supported (minimum) |
+| 3.11 | Supported |
+| 3.12 | Supported |
+| 3.13 | Supported |
+
+The core SDK supports Python 3.10 and newer versions listed here, matching `requires-python` and
+the classifiers in `pyproject.toml`. CI runs the test suite on every supported version. The
+optional `adk` extra requires Python 3.11+; the `langchain` extra works on Python 3.10+.
+
+A Python version is dropped only after it reaches
+[CPython end of life](https://devguide.python.org/versions/) or when a required dependency stops
+supporting it. Dropping a version happens in a minor release and is noted in
+[CHANGELOG.md](CHANGELOG.md); patch releases keep the same minimum Python version.
+
+### Deprecations
+
+Public API is deprecated with `warnings.warn(..., DeprecationWarning)` before it is removed, and
+the deprecation message names the replacement or the reason. Deprecated API keeps working for at
+least one minor release after the deprecation is announced, and the deprecation and planned
+removal are recorded in [CHANGELOG.md](CHANGELOG.md). Removal then follows the versioning rules
+above: a major release after `1.0`, or a minor release during `0.x`.
+
 ## Development
 
 ```sh

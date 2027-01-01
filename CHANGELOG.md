@@ -1,5 +1,8 @@
 # Changelog
 
+Releases follow [Semantic Versioning](https://semver.org/) and the public API, Python support,
+and deprecation policy in [Versioning and support](README.md#versioning-and-support).
+
 ## Unreleased
 
 - CI audits the locked runtime and dev dependencies with pip-audit, on every pull request and weekly (#12).
