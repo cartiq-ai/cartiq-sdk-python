@@ -414,6 +414,16 @@ uv build
 run the generator; the test suite fails if a tool path in the spec has no client method, and CI
 fails if the generated modules are stale.
 
+CI also audits the locked runtime and dev dependencies with `pip-audit`. To run the same checks
+locally:
+
+```sh
+uv export --locked --no-hashes --format requirements-txt --no-dev > /tmp/requirements-runtime.txt
+uvx pip-audit==2.9.0 -r /tmp/requirements-runtime.txt
+uv export --locked --no-hashes --format requirements-txt --only-dev > /tmp/requirements-dev.txt
+uvx pip-audit==2.9.0 -r /tmp/requirements-dev.txt
+```
+
 ## Releasing
 
 1. Turn the `## Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) into a new `## [X.Y.Z] - YYYY-MM-DD` section (the brackets matter: the release workflow looks for `## [X.Y.Z]`), and bump `__version__` in `src/cartiq/_version.py`.
